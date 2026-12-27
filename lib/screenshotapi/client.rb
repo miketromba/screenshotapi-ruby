@@ -84,6 +84,10 @@ module ScreenshotAPI
       http.use_ssl = uri.scheme == "https"
       http.open_timeout = @timeout
       http.read_timeout = @timeout
+      http.write_timeout = @timeout
+      # One call is one request, as each request that reaches us is a picture taken and counted. Left alone,
+      # Net::HTTP sends a GET again after a time-out or a broken connection.
+      http.max_retries = 0
 
       http.request(request)
     rescue Timeout::Error, SocketError, SystemCallError, IOError => e
@@ -137,20 +141,35 @@ module ScreenshotAPI
       body = parse_error_body(response)
 
       message = body["error"] || body["message"] || "HTTP #{response.code}"
+      details = error_details(body)
 
       case response.code.to_i
       when 401
-        raise AuthenticationError, message
+        raise AuthenticationError.new(message, **details)
       when 402
-        balance = body.key?("balance") ? body["balance"] : body["creditBalance"]
-        raise InsufficientCreditsError.new(message, balance: integer_value(balance))
+        balance =
+          if body.key?("creditBalance")
+            body["creditBalance"]
+          else
+            body["balance"]
+          end
+        raise InsufficientCreditsError.new(message, balance: integer_value(balance), **details)
       when 403
-        raise InvalidAPIKeyError, message
+        raise InvalidAPIKeyError.new(message, **details)
       when 500
-        raise ScreenshotFailedError, (body["message"] || body["error"] || "Screenshot failed")
+        failure = body["message"] || body["error"] || "Screenshot failed"
+        raise ScreenshotFailedError.new(failure, **details)
       else
-        raise APIError.new(message, status: response.code.to_i, code: "unknown_error")
+        raise APIError.new(message, status: response.code.to_i, code: "unknown_error", **details)
       end
+    end
+
+    def error_details(body)
+      {
+        api_code: (body["code"] if body["code"].is_a?(String)),
+        fix: (body["fix"] if body["fix"].is_a?(String)),
+        retryable: (body["retryable"] if [true, false].include?(body["retryable"]))
+      }
     end
 
     def parse_error_body(response)

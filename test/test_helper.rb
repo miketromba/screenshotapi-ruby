@@ -3,13 +3,14 @@ $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "json"
 require "minitest/autorun"
 require "net/http"
+require "socket"
 require "tmpdir"
 require "uri"
 require "screenshotapi"
 
 class FakeHTTP
   attr_reader :requests
-  attr_accessor :use_ssl, :open_timeout, :read_timeout
+  attr_accessor :use_ssl, :open_timeout, :read_timeout, :write_timeout, :max_retries
 
   def initialize(response = nil, error = nil)
     @response = response
